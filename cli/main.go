@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var AppVersion = "0.2.3"
+var AppVersion = "0.2.4"
 
 func main() {
 	cliConfigDir, err := GetCLIConfigDir()
@@ -46,7 +46,7 @@ func main() {
 		if strings.Contains(err.Error(), "timeout") {
 			log.Fatalf("Please close all other instances of the cli and try again\n%v\n", err)
 		} else {
-			panic(err)
+			log.Fatalf("Failed to initialize database: %v", err)
 		}
 	}
 
@@ -89,7 +89,7 @@ func main() {
 	if shouldInit {
 		err = ctrl.Init()
 		if err != nil {
-			panic(err)
+			log.Fatalf("Failed to initialize CLI controller: %v", err)
 		}
 		defer func() {
 			if err := db.Close(); err != nil {
@@ -129,9 +129,9 @@ func GetCLIConfigDir() (string, error) {
 	}
 
 	if configDir != "" {
-		// remove trailing slash (for all OS)
-		configDir = strings.TrimSuffix(configDir, string(filepath.Separator))
-		return configDir, nil
+		// Clean the path to handle trailing slashes and relative paths properly
+		absPath, err := filepath.Abs(configDir)
+		return absPath, err
 	}
 	// Get the user's home directory
 	homeDir, err := os.UserHomeDir()

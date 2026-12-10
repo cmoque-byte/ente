@@ -8,6 +8,7 @@ import (
 	"github.com/ente-io/cli/pkg/model/export"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -26,9 +27,23 @@ type albumDiskInfo struct {
 }
 
 func (a *albumDiskInfo) IsFilePresent(file model.RemoteFile) bool {
-	// check if file.ID is present
-	_, ok := (*a.FileIdToDiskFileMap)[file.ID]
-	return ok
+	// First, check if the metadata for this file ID exists.
+	diskFileMeta, ok := (*a.FileIdToDiskFileMap)[file.ID]
+	if !ok {
+		// If the metadata file itself is missing, the file is not considered present.
+		return false
+	}
+
+	// Now, verify the physical presence of all associated media files on disk.
+	// The diskFileMeta.Info.FileNames contains the actual names of the media files.
+	for _, fileName := range diskFileMeta.Info.FileNames {
+		filePath := filepath.Join(a.ExportRoot, a.AlbumMeta.FolderName, fileName)
+		if _, err := os.Stat(filePath); os.IsNotExist(err) {
+			// If any of the actual media files are missing, the overall file is not present.
+			return false
+		}
+	}
+	return true // Both metadata and all associated media files are present.
 }
 
 func (a *albumDiskInfo) IsFileNamePresent(fileName string) bool {

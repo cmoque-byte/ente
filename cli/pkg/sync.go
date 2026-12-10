@@ -37,6 +37,23 @@ func (c *ClICtrl) Export(filter model.Filter) error {
 			log.Printf("Skip export, error: %v while validing exportDir %s\n", err, account.ExportDir)
 			continue
 		}
+
+		if filter.DryRun {
+			log.Printf("Simulation (Dry Run) pour le compte %s", account.Email)
+			ctx := c.buildRequestContext(context.Background(), account, filter)
+			remoteAlbums, err := c.getRemoteAlbums(ctx)
+			if err != nil {
+				log.Printf("Erreur lors de la récupération des albums pour la simulation : %v", err)
+				continue
+			}
+			for _, album := range remoteAlbums {
+				if !filter.SkipAlbum(album, true) {
+					log.Printf("[WILL EXPORT] Album: %s", album.AlbumName)
+				}
+			}
+			continue
+		}
+
 		if account.App == api.AppAuth {
 			err := c.SyncAuthAccount(account, filter)
 			if err != nil {

@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"golang.org/x/text/unicode/norm"
 
 	"path/filepath"
 )
@@ -40,23 +41,27 @@ func (c *ClICtrl) createLocalFolderForRemoteAlbums(ctx context.Context, account 
 			}
 			continue
 		}
-		metaByID := albumIDToMetaMap[album.ID]
 
-		if metaByID != nil {
-			if strings.EqualFold(metaByID.AlbumName, album.AlbumName) {
-				//log.Printf("Skipping album %s as it already exists", album.AlbumName)
-				continue
-			}
-		}
-
+		// Compute the expected folder name based on the remote album name
 		albumFolderName := filepath.Clean(album.AlbumName)
 		// replace : with _
 		albumFolderName = strings.ReplaceAll(albumFolderName, ":", "_")
 		albumFolderName = strings.ReplaceAll(albumFolderName, "/", "_")
+		// Normalize to NFC for cross-platform consistency (NFD macOS fix)
+		albumFolderName = norm.NFC.String(albumFolderName)
 		albumFolderName = strings.TrimSpace(albumFolderName)
+
+		metaByID := albumIDToMetaMap[album.ID]
+		if metaByID != nil {
+			// Check if both the logical name and the physical folder name match
+			if strings.EqualFold(metaByID.AlbumName, album.AlbumName) && metaByID.FolderName == albumFolderName {
+				continue
+			}
+		}
 
 		albumID := album.ID
 
+		// Handle potential folder name collisions
 		if _, ok := folderToMetaMap[albumFolderName]; ok {
 			for i := 1; ; i++ {
 				newAlbumName := fmt.Sprintf("%s_%d", albumFolderName, i)

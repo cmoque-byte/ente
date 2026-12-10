@@ -2,7 +2,9 @@ package model
 
 import (
 	"log"
+	"golang.org/x/text/unicode/norm"
 	"strings"
+	"path/filepath" // Added for glob matching
 )
 
 type Filter struct {
@@ -18,6 +20,10 @@ type Filter struct {
 	Emails []string
 	// for the listed album names, files in these albums are excluded
 	ExcludeAlbums []string
+	// Reconcile permits forcing the verification of file existence on disk and fixing structure
+	Reconcile bool `json:"reconcile"`
+	// DryRun allows simulating the export to see which albums would be included or excluded
+	DryRun bool
 }
 
 func (f Filter) SkipAccount(email string) bool {
@@ -57,9 +63,23 @@ func (f Filter) SkipAlbum(album RemoteAlbum, shouldLog bool) bool {
 // excludeByName returns true if Albums list is not empty and album name is not in the list,
 // or if album name is in the ExcludeAlbums list
 func (f Filter) excludeByName(album RemoteAlbum) bool {
+	albumName := norm.NFC.String(strings.TrimSpace(album.AlbumName))
+
 	// Check if album is in the ExcludeAlbums list
 	for _, a := range f.ExcludeAlbums {
-		if strings.ToLower(a) == strings.ToLower(strings.TrimSpace(album.AlbumName)) {
+		pattern := strings.TrimSpace(a)
+		if strings.Contains(pattern, "*") || strings.Contains(pattern, "?") || strings.Contains(pattern, "[") {
+			// Treat as glob pattern
+			matched, err := filepath.Match(strings.ToLower(pattern), strings.ToLower(albumName))
+			if err != nil {
+				// Log error but continue, treating as no match for safety
+				log.Printf("Warning: Invalid glob pattern '%s' for album '%s': %v", pattern, albumName, err)
+				continue
+			}
+			if matched {
+				return true
+			}
+		} else if strings.EqualFold(pattern, albumName) {
 			return true
 		}
 	}
@@ -67,11 +87,29 @@ func (f Filter) excludeByName(album RemoteAlbum) bool {
 	// Check if Albums filter is set and album is not in the list
 	if len(f.Albums) > 0 {
 		for _, a := range f.Albums {
-			if strings.ToLower(a) == strings.ToLower(strings.TrimSpace(album.AlbumName)) {
-				return false
+			pattern := strings.TrimSpace(a)
+			if strings.Contains(pattern, "*") || strings.Contains(pattern, "?") || strings.Contains(pattern, "[") {
+				// Treat as glob pattern
+				matched, err := filepath.Match(strings.ToLower(pattern), strings.ToLower(albumName))
+				if err != nil {
+					// Log error but continue, treating as no match for safety
+					log.Printf("Warning: Invalid glob pattern '%s' for album '%s': %v", pattern, albumName, err)
+					continue
+				}
+				if matched {
+					return false // Matched an included album
+				}
+			} else if strings.EqualFold(pattern, albumName) {
+				return false // Matched an included album
 			}
 		}
-		return true
+		return true // If Albums filter is set and no match found, exclude
 	}
 	return false
+}
+
+// ShouldVerifyDisk returns true if the sync engine should bypass the DB cache
+// and check the physical file existence.
+func (f Filter) ShouldVerifyDisk() bool {
+	return f.Reconcile
 }

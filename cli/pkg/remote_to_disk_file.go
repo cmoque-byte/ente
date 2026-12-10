@@ -44,7 +44,8 @@ func (c *ClICtrl) syncFiles(ctx context.Context, account model.Account) error {
 	defer utils.TimeTrack(time.Now(), "process_files")
 	var albumDiskInfo *albumDiskInfo
 	for i, albumFileEntry := range entries {
-		if albumFileEntry.SyncedLocally {
+		// Skip only if already synced AND we are not explicitly reconciling with disk
+		if albumFileEntry.SyncedLocally && !filter.Reconcile {
 			continue
 		}
 		if _, ok := albumsToSkip[albumFileEntry.AlbumID]; ok {
@@ -78,6 +79,12 @@ func (c *ClICtrl) syncFiles(ctx context.Context, account model.Account) error {
 			err = json.Unmarshal(fileBytes, &existingEntry)
 			if err != nil {
 				return err
+			}
+
+			// If we are reconciling, check if the file is physically present
+			// before logging and starting the (potentially expensive) download process.
+			if albumFileEntry.SyncedLocally && filter.Reconcile && albumDiskInfo.IsFilePresent(*existingEntry) {
+				continue
 			}
 			log.Printf("[%d/%d] Sync %s for album %s", i, len(entries), existingEntry.GetTitle(), albumInfo.AlbumName)
 			err = c.downloadEntry(ctx, albumDiskInfo, *existingEntry, albumFileEntry)
